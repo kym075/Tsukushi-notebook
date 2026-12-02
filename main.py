@@ -1,3 +1,4 @@
+import faulthandler
 import os
 import tkinter as tk
 from pathlib import Path
@@ -22,6 +23,7 @@ from app.updates.update_ui import UpdateMixin
 
 
 COMPACT_LAYOUT_WIDTH = 1000
+_close_stack_stream = None
 
 
 def trace_ci_close(event):
@@ -173,6 +175,8 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
             return
 
         self._is_closing = True
+        if _close_stack_stream is not None:
+            faulthandler.dump_traceback_later(8, file=_close_stack_stream)
 
         for timer_attr in ("auto_save_timer", "pending_format_after_id", "update_check_after_id"):
             timer_id = getattr(self, timer_attr, None)
@@ -415,7 +419,15 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
 # ==========================================
 
 if __name__ == "__main__":
-    trace_ci_close("app-started")
-    app = NotebookApp()
-    app.mainloop()
-    trace_ci_close("mainloop-returned")
+    trace_file = os.environ.get("TUKUSHI_CI_CLOSE_TRACE")
+    if trace_file:
+        _close_stack_stream = Path(trace_file).with_name("close-stack.txt").open("w", encoding="utf-8")
+    try:
+        trace_ci_close("app-started")
+        app = NotebookApp()
+        app.mainloop()
+        trace_ci_close("mainloop-returned")
+    finally:
+        if _close_stack_stream is not None:
+            faulthandler.cancel_dump_traceback_later()
+            _close_stack_stream.close()
