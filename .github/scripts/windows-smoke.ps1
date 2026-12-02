@@ -51,7 +51,14 @@ try {
             Select-Object ProcessId, ParentProcessId | Format-Table -AutoSize | Out-Host
         if (Test-Path -LiteralPath $trace) { Get-Content -LiteralPath $trace | Out-Host }
         $stackFile = Join-Path $testAppData 'close-stack.txt'
-        if (Test-Path -LiteralPath $stackFile) { Get-Content -LiteralPath $stackFile | Out-Host }
+        if (Test-Path -LiteralPath $stackFile) {
+            Write-Host "close-stack.txt bytes=$((Get-Item -LiteralPath $stackFile).Length)"
+            Get-Content -LiteralPath $stackFile | Out-Host
+        } else {
+            Write-Host 'close-stack.txt missing'
+        }
+        Get-Process -Name TukushiNote -ErrorAction SilentlyContinue |
+            Select-Object Id, MainWindowHandle, MainWindowTitle, Responding | Format-List | Out-Host
         $logFile = Join-Path $testAppData 'TukushiNote/app.log'
         if (Test-Path -LiteralPath $logFile) { Get-Content -LiteralPath $logFile -Tail 40 | Out-Host }
     } catch {

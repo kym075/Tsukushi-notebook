@@ -1,6 +1,7 @@
 import faulthandler
 import os
 import tkinter as tk
+import traceback
 from pathlib import Path
 from tkinter import messagebox
 import customtkinter as ctk
@@ -31,6 +32,10 @@ def trace_ci_close(event):
     if trace_file:
         with Path(trace_file).open("a", encoding="utf-8") as stream:
             stream.write(f"pid={os.getpid()} {event}\n")
+
+
+def trace_ci_exception(exc_type, exc, tb):
+    trace_ci_close('exception: ' + ''.join(traceback.format_exception(exc_type, exc, tb)))
 
 
 class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
@@ -177,6 +182,7 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
         self._is_closing = True
         if _close_stack_stream is not None:
             faulthandler.dump_traceback_later(8, file=_close_stack_stream)
+            trace_ci_close("watchdog-armed")
 
         for timer_attr in ("auto_save_timer", "pending_format_after_id", "update_check_after_id"):
             timer_id = getattr(self, timer_attr, None)
@@ -425,9 +431,17 @@ if __name__ == "__main__":
     try:
         trace_ci_close("app-started")
         app = NotebookApp()
+        if trace_file:
+            app.report_callback_exception = trace_ci_exception
+            trace_ci_close("callback-trace-installed")
         app.mainloop()
         trace_ci_close("mainloop-returned")
+    except BaseException as exc:
+        trace_ci_exception(type(exc), exc, exc.__traceback__)
+        raise
     finally:
         if _close_stack_stream is not None:
+            trace_ci_close("main-finally-entered")
             faulthandler.cancel_dump_traceback_later()
             _close_stack_stream.close()
+            trace_ci_close("main-finally-completed")
