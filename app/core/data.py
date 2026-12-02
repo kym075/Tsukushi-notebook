@@ -174,7 +174,7 @@ def load_data():
 
 
 def save_data(data):
-    """データを notes.json に保存する。途中失敗で壊れにくいよう一時ファイル経由で置き換える。"""
+    """一時ファイル経由で notes.json を置き換え、保存できたかを返す。"""
     temp_file = f"{DATA_FILE}.tmp"
     try:
         APP_DIR.mkdir(parents=True, exist_ok=True)
@@ -188,3 +188,5 @@ def save_data(data):
             except OSError:
                 pass
         log_error("データの保存に失敗しました。", e)
+        return False
+    return True

@@ -220,14 +220,20 @@ class UpdateMixin:
             return
 
         try:
-            launch_update_installer(downloaded_exe)
+            closed = self.on_app_close(before_close=lambda: launch_update_installer(downloaded_exe))
         except Exception as e:
             log_error("アップデート処理の開始に失敗しました。", e)
             self.show_auto_update_failure(status_label, update_button, update_info)
             return
 
-        status_label.configure(text="アプリを終了してアップデートを適用します。")
-        self.after(500, self.on_app_close)
+        if not closed:
+            status_label.configure(text="未保存のノートを保存してから、更新を再試行してください。")
+
+            def retry():
+                result_queue.put_nowait((downloaded_exe, None))
+                self.poll_auto_update_download(result_queue, window, status_label, update_button, update_info)
+
+            update_button.configure(state="normal", text="再試行", command=retry)
 
     def show_auto_update_failure(self, status_label, update_button, update_info):
         if not self.widget_exists(status_label) or not self.widget_exists(update_button):
