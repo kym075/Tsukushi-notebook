@@ -1,5 +1,6 @@
 import os
 import tkinter as tk
+from pathlib import Path
 from tkinter import messagebox
 import customtkinter as ctk
 from app.core.app_logger import log_error
@@ -399,6 +400,18 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
 # 8. アプリの起動エントリーポイント
 # ==========================================
 
+def signal_smoke_ready(app, marker):
+    """Tell the smoke test when CustomTkinter has entered its main event loop."""
+    # The Windows title-bar setup can process events before CTk.mainloop()
+    # sets _window_exists. A visible window or an idle callback is not enough.
+    if not app._window_exists:
+        app.after(50, signal_smoke_ready, app, marker)
+        return
+    marker.touch(exist_ok=False)
+
+
 if __name__ == "__main__":
     app = NotebookApp()
+    if ready_file := os.environ.get("TUKUSHI_SMOKE_READY_FILE"):
+        app.after_idle(signal_smoke_ready, app, Path(ready_file))
     app.mainloop()
