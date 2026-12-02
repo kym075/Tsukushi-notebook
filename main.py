@@ -1,5 +1,6 @@
 import os
 import tkinter as tk
+from pathlib import Path
 from tkinter import messagebox
 import customtkinter as ctk
 from app.core.app_logger import log_error
@@ -21,6 +22,13 @@ from app.updates.update_ui import UpdateMixin
 
 
 COMPACT_LAYOUT_WIDTH = 1000
+
+
+def trace_ci_close(event):
+    trace_file = os.environ.get("TUKUSHI_CI_CLOSE_TRACE")
+    if trace_file:
+        with Path(trace_file).open("a", encoding="utf-8") as stream:
+            stream.write(f"pid={os.getpid()} {event}\n")
 
 
 class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
@@ -100,6 +108,7 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
         self.refresh_notes_list()
         self.load_first_note()
         self.protocol("WM_DELETE_WINDOW", self.on_app_close)
+        trace_ci_close("close-handler-registered")
         self.bind("<Configure>", self.on_window_resized)
         self.after_idle(self.update_responsive_layout)
         self.after(300, self.show_load_warning_if_needed)
@@ -159,6 +168,7 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
 
     def on_app_close(self):
         """終了前に保留中の保存を反映してからウィンドウを閉じる。"""
+        trace_ci_close("close-handler-entered")
         if getattr(self, "_is_closing", False):
             return
 
@@ -175,10 +185,13 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
 
         self.pending_format_start_index = None
 
+        trace_ci_close("save-started")
         try:
             self.save_current_note_immediately()
         except tk.TclError:
-            pass
+            trace_ci_close("save-tcl-error")
+        else:
+            trace_ci_close("save-returned")
 
         try:
             self.cleanup_unused_images()
@@ -188,7 +201,9 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
         try:
             self.quit()
         finally:
+            trace_ci_close("destroy-started")
             self.destroy()
+            trace_ci_close("destroy-returned")
 
     # ------------------------------------------
     # UI構築: 各種エリア
@@ -400,5 +415,7 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
 # ==========================================
 
 if __name__ == "__main__":
+    trace_ci_close("app-started")
     app = NotebookApp()
     app.mainloop()
+    trace_ci_close("mainloop-returned")
