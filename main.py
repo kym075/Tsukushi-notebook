@@ -157,12 +157,23 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
         self.grid_columnconfigure(1, weight=0, minsize=250)
         self.grid_columnconfigure(2, weight=1, minsize=0)
 
-    def on_app_close(self):
+    def on_app_close(self, *, before_close=None):
         """終了前に保留中の保存を反映してからウィンドウを閉じる。"""
         if getattr(self, "_is_closing", False):
-            return
+            return False
 
         self._is_closing = True
+
+        try:
+            if self.save_current_note_immediately() is False:
+                messagebox.showwarning("未保存のノート", "保存できなかったため、終了を中止しました。Ctrl+S で再試行してください。")
+                self._is_closing = False
+                return False
+            if before_close is not None:
+                before_close()
+        except Exception:
+            self._is_closing = False
+            raise
 
         for timer_attr in ("auto_save_timer", "pending_format_after_id", "update_check_after_id"):
             timer_id = getattr(self, timer_attr, None)
@@ -176,11 +187,6 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
         self.pending_format_start_index = None
 
         try:
-            self.save_current_note_immediately()
-        except tk.TclError:
-            pass
-
-        try:
             self.cleanup_unused_images()
         except (OSError, tk.TclError):
             pass
@@ -189,6 +195,7 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
             self.quit()
         finally:
             self.destroy()
+        return True
 
     # ------------------------------------------
     # UI構築: 各種エリア
@@ -333,6 +340,11 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
 
         delete_note_btn = ctk.CTkButton(title_row, text="🗑 削除", width=70, font=app_font(size=13), fg_color="#c0392b", hover_color="#962d22", command=self.delete_current_note)
         delete_note_btn.grid(row=0, column=1, sticky="e")
+
+        self.save_status_label = ctk.CTkLabel(
+            title_row, text="", height=0, anchor="w", text_color=("#a02020", "#ff9595")
+        )
+        self.save_status_label.grid(row=1, column=0, columnspan=2, sticky="w")
 
         self.editor = ctk.CTkTextbox(
             self.editor_frame,

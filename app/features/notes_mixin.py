@@ -204,27 +204,32 @@ class NotesMixin:
         self.left_align_button_text(card)
 
     def select_category(self, category_name):
+        if self.save_current_note_immediately() is False:
+            return
         self.selected_category = category_name
         self.refresh_category_list()
         self.refresh_notes_list()
-        self.load_first_note()
+        self.load_first_note(save_current=False)
 
-    def load_first_note(self):
+    def load_first_note(self, *, save_current=True):
         filtered_notes = self.sort_notes(self.get_filtered_notes())
         if filtered_notes:
-            self.select_note(filtered_notes[0]["id"])
+            self.select_note(filtered_notes[0]["id"], save_current=save_current)
         else:
+            if save_current and self.save_current_note_immediately() is False:
+                return
             self.current_note_id = None
             self.title_entry.delete(0, "end")
             self.title_entry.configure(state="disabled")
             self.editor.delete("1.0", "end")
             self.editor.configure(state="disabled")
 
-    def select_note(self, note_id):
+    def select_note(self, note_id, *, save_current=True):
+        if save_current and self.save_current_note_immediately() is False:
+            return
         if self.auto_save_timer:
             self.after_cancel(self.auto_save_timer)
             self.auto_save_timer = None
-        self.save_current_note_immediately()
 
         self.current_note_id = note_id
         self.keep_typing_color_var.set(False)
@@ -290,6 +295,8 @@ class NotesMixin:
     def auto_save_current_note(self):
         self.auto_save_timer = None
         save_result = self.save_current_note_immediately()
+        if save_result is False:
+            return
         if self.needs_full_refresh_after_save(save_result):
             self.refresh_notes_list()
         elif self.current_note_id:
@@ -319,7 +326,10 @@ class NotesMixin:
             note_data["updated_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             if "title_color" not in note_data:
                 note_data["title_color"] = "default"
-            save_data(self.data)
+            if not save_data(self.data):
+                self.save_status_label.configure(text="未保存：Ctrl+S で再試行")
+                return False
+            self.save_status_label.configure(text="")
             return {"title_changed": title_changed}
 
         return None
@@ -334,13 +344,18 @@ class NotesMixin:
                 messagebox.showwarning("警告", "その教科は既に存在します。")
                 return
             
-            self.data["categories"].append(name)
-            save_data(self.data)
+            if self.save_current_note_immediately() is False:
+                return
+            updated_data = {**self.data, "categories": [*self.data["categories"], name]}
+            if not save_data(updated_data):
+                messagebox.showerror("教科の追加", "保存できなかったため、教科を追加しませんでした。")
+                return
+            self.data = updated_data
             
             self.selected_category = name
             self.refresh_category_list()
             self.refresh_notes_list()
-            self.load_first_note()
+            self.load_first_note(save_current=False)
 
     def rename_category(self, category_name):
         dialog = ctk.CTkInputDialog(text="新しい教科（ジャンル）の名前を入力してください:", title="教科名の変更", font=app_font(size=13))
@@ -384,23 +399,29 @@ class NotesMixin:
         if not messagebox.askyesno("ジャンルの削除", f"「{category_name}」を削除しますか？\n(このジャンル内のメモは削除されず『未分類』へ移動します)"):
             return
 
-        self.data["categories"].remove(category_name)
-        
-        for note in self.data["notes"]:
-            if note.get("category") == category_name:
-                note["category"] = "未分類"
-
-        if "未分類" not in self.data["categories"] and any(n.get("category") == "未分類" for n in self.data["notes"]):
-            self.data["categories"].append("未分類")
-
-        save_data(self.data)
+        if self.save_current_note_immediately() is False:
+            return
+        categories = [name for name in self.data["categories"] if name != category_name]
+        notes = [
+            {**note, "category": "未分類"} if note.get("category") == category_name else note
+            for note in self.data["notes"]
+        ]
+        if "未分類" not in categories and any(n.get("category") == "未分類" for n in notes):
+            categories.append("未分類")
+        updated_data = {**self.data, "categories": categories, "notes": notes}
+        if not save_data(updated_data):
+            messagebox.showerror("ジャンルの削除", "保存できなかったため、ジャンルを削除しませんでした。")
+            return
+        self.data = updated_data
         
         self.selected_category = "全て"
         self.refresh_category_list()
         self.refresh_notes_list()
-        self.load_first_note()
+        self.load_first_note(save_current=False)
 
     def add_new_note(self):
+        if self.save_current_note_immediately() is False:
+            return
         new_id = str(uuid.uuid4())
         
         initial_cat = self.selected_category
@@ -419,9 +440,12 @@ class NotesMixin:
         }
 
         self.data["notes"].append(new_note)
-        save_data(self.data)
+        if not save_data(self.data):
+            self.data["notes"].pop()
+            messagebox.showerror("ノートの追加", "ノートを作成できませんでした。保存先を確認して再試行してください。")
+            return
 
-        self.select_note(new_id)
+        self.select_note(new_id, save_current=False)
         self.title_entry.focus_set()
 
     def delete_current_note(self):
@@ -431,11 +455,15 @@ class NotesMixin:
         if not messagebox.askyesno("ノートの削除", "このノートを本当に削除しますか？"):
             return
 
-        self.data["notes"] = [n for n in self.data["notes"] if n["id"] != self.current_note_id]
-        save_data(self.data)
+        updated_data = {**self.data, "notes": [n for n in self.data["notes"] if n["id"] != self.current_note_id]}
+        if not save_data(updated_data):
+            messagebox.showerror("ノートの削除", "保存できなかったため、ノートを削除しませんでした。")
+            return
+        self.data = updated_data
         self.cleanup_unused_images()
 
         self.current_note_id = None
+        self.save_status_label.configure(text="")
         self.refresh_notes_list()
         self.load_first_note()
 
