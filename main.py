@@ -228,7 +228,7 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
         self.list_frame = ctk.CTkFrame(self, width=250, corner_radius=0, fg_color=("#f0f0f0", "#1c1c1c"))
         self.list_frame.grid(row=0, column=1, sticky="nsew", padx=0, pady=0)
         self.list_frame.grid_columnconfigure(0, weight=1)
-        self.list_frame.grid_rowconfigure(3, weight=1)
+        self.list_frame.grid_rowconfigure(4, weight=1)
 
         self.list_title = ctk.CTkLabel(self.list_frame, text="全て のノート", font=app_font(size=16, weight="bold"), text_color=("#1a1a1a", "#ffffff"))
         self.list_title.grid(row=0, column=0, padx=20, pady=(20, 10), sticky="w")
@@ -251,8 +251,17 @@ class NotebookApp(UpdateMixin, EditorMixin, NotesMixin, SettingsMixin, ctk.CTk):
         )
         self.note_sort_menu.grid(row=0, column=1, sticky="ew")
 
+        search_row = ctk.CTkFrame(self.list_frame, fg_color="transparent")
+        search_row.grid(row=3, column=0, padx=15, pady=(0, 8), sticky="ew")
+        search_row.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(search_row, text="検索:", font=app_font(size=12)).grid(row=0, column=0, padx=(0, 6), sticky="w")
+        self.note_search_var = ctk.StringVar(value="")
+        search_entry = ctk.CTkEntry(search_row, textvariable=self.note_search_var, font=app_font(size=12))
+        search_entry.grid(row=0, column=1, sticky="ew")
+
         self.notes_scrollable = ctk.CTkScrollableFrame(self.list_frame, fg_color="transparent")
-        self.notes_scrollable.grid(row=3, column=0, padx=10, pady=5, sticky="nsew")
+        self.notes_scrollable.grid(row=4, column=0, padx=10, pady=5, sticky="nsew")
+        self.note_search_var.trace_add("write", lambda *_: self.refresh_notes_list())
 
     def create_editor(self):
         self.editor_frame = ctk.CTkFrame(self, corner_radius=0, fg_color=("#f8f9fa", "#222222"))

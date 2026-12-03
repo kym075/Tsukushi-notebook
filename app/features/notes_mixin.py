@@ -13,6 +13,8 @@ from app.core.ui_config import DEFAULT_FONT_SIZE, FONT_COLORS, app_font
 
 
 class NotesMixin:
+    note_search_var: tk.StringVar
+
     def refresh_category_list(self):
         for child in self.cat_scrollable.winfo_children():
             child.destroy()
@@ -89,11 +91,35 @@ class NotesMixin:
                 parts.append((1, part, ""))
         return tuple(parts)
 
+    def note_search_query(self):
+        return self.note_search_var.get().strip()
+
     def get_filtered_notes(self):
-        return [
+        notes = [
             note for note in self.data["notes"]
             if self.selected_category == "全て" or note.get("category") == self.selected_category
         ]
+        query = self.note_search_query().casefold()
+        if not query:
+            return notes
+        return [
+            note for note in notes
+            if query in note.get("title", "").casefold()
+            or query in self.searchable_note_body(note).casefold()
+        ]
+
+    def searchable_note_body(self, note):
+        content = note.get("content", "")
+        texts = (span.get("text", "") for span in content) if isinstance(content, list) else (content,)
+        chunks = []
+        # 描画時と同様にスパン単位で画像マーカーを解釈し、隣接する本文を残す。
+        for text in texts:
+            lines = []
+            for line in text.split("\n"):
+                is_legacy_marker = line.startswith(("📷 [画像:", "[画像:")) and line.endswith("]")
+                lines.append("\n" if is_legacy_marker or parse_image_marker(line) else line)
+            chunks.append("\n".join(lines))
+        return "".join(chunks)
 
     def sort_notes(self, notes):
         sorted_notes = sorted(
@@ -124,7 +150,8 @@ class NotesMixin:
         filtered_notes = self.sort_notes(self.get_filtered_notes())
 
         if not filtered_notes:
-            no_note_label = ctk.CTkLabel(self.notes_scrollable, text="ノートがありません", text_color="gray60", font=app_font(size=12, slant="italic"))
+            empty_message = "検索結果がありません" if self.note_search_query() else "ノートがありません"
+            no_note_label = ctk.CTkLabel(self.notes_scrollable, text=empty_message, text_color="gray60", font=app_font(size=12, slant="italic"))
             no_note_label.pack(pady=20)
             self.apply_app_fonts(self.notes_scrollable)
             return
@@ -214,6 +241,9 @@ class NotesMixin:
         if filtered_notes:
             self.select_note(filtered_notes[0]["id"])
         else:
+            # 検索で候補がなくなっても、編集中のノートは閉じない。
+            if self.current_note_id and self.note_search_query():
+                return
             self.current_note_id = None
             self.title_entry.delete(0, "end")
             self.title_entry.configure(state="disabled")
@@ -299,6 +329,8 @@ class NotesMixin:
         if not save_result:
             return False
 
+        if self.note_search_query():
+            return True
         sort_mode = self.note_sort_var.get()
         if sort_mode == "更新順":
             return True
